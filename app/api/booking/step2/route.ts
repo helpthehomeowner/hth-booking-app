@@ -20,6 +20,32 @@ interface Step2Body {
   /** Forwarded from the page that sent the seller here, for Meta matching. */
   fbp?: string | null;
   fbclid?: string | null;
+  /**
+   * Where to fetch pre-call notes for the top of the host's calendar invite
+   * (e.g. Rene's Situation Audit brief). Fetched server-to-server from the
+   * signup app, so nothing sensitive passes through the seller's browser.
+   */
+  notesRef?: { source?: string; signupId?: string } | null;
+}
+
+const SIGNUP_APP_URL = (process.env.SIGNUP_APP_URL || "https://hth-signup-widget.vercel.app").replace(/\/$/, "");
+
+/** Best-effort: a missing brief never blocks a booking. */
+async function fetchNotes(ref: Step2Body["notesRef"]): Promise<string> {
+  const secret = process.env.BOOKING_NOTES_SECRET;
+  if (!secret || ref?.source !== "situation-audit" || typeof ref.signupId !== "string") return "";
+  try {
+    const res = await fetch(
+      `${SIGNUP_APP_URL}/api/situation-audit/brief?signupId=${encodeURIComponent(ref.signupId)}`,
+      { headers: { "x-booking-notes-secret": secret }, signal: AbortSignal.timeout(4000), cache: "no-store" }
+    );
+    if (!res.ok) return "";
+    const data = (await res.json()) as { notes?: unknown };
+    return typeof data.notes === "string" ? data.notes.slice(0, 2000) : "";
+  } catch (err) {
+    console.error("Fetching pre-call notes failed", err);
+    return "";
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -105,11 +131,14 @@ export async function POST(req: NextRequest) {
   }
 
   const phone = body.phone.trim();
+  const notes = await fetchNotes(body.notesRef);
 
   const googleEventId = await createCalendarEvent({
     calendarId: host.calendar_id,
     summary: `${eventType.name} — ${lead.name ?? lead.email}`,
     description: [
+      notes || null,
+      notes ? "" : null,
       eventType.call_purpose,
       eventType.call_purpose ? "" : null,
       `Seller: ${lead.name ?? "(no name)"} <${lead.email}> ${phone}`,
