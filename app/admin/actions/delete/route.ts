@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { deleteCalendarEvent } from "@/lib/google/calendar";
+import { deleteBookingNotes, deleteCalendarEvent } from "@/lib/google/calendar";
 import type { Booking, EventType, Host } from "@/lib/types";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 
@@ -61,6 +61,10 @@ export async function POST(req: NextRequest) {
 
         if (host) {
           await deleteCalendarEvent(host.calendar_id, booking.google_event_id);
+          // Its private pre-call brief, if it had one.
+          await deleteBookingNotes(host.calendar_id, booking.id).catch((err) =>
+            console.error(`Failed to delete the brief for booking ${bookingId}`, err)
+          );
         }
       }
     } catch (err) {

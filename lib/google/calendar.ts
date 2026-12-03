@@ -90,6 +90,52 @@ export async function createCalendarEvent(
   return res.data.id;
 }
 
+/**
+ * A private note on the host's own calendar (e.g. Rene's pre-call brief), at
+ * the same time as the call it belongs to. It has no guests, so the seller
+ * never sees it (the call's own invite description is sent to the seller).
+ * Transparent, so it never blocks the host's availability. Tagged with the
+ * booking id so it can be found and removed with the booking.
+ */
+export async function createPrivateNoteEvent(input: {
+  calendarId: string;
+  summary: string;
+  description: string;
+  startISO: string;
+  endISO: string;
+  timezone: string;
+  bookingId: string;
+}): Promise<string | null> {
+  const calendar = getCalendarClient(input.calendarId);
+  const res = await calendar.events.insert({
+    calendarId: input.calendarId,
+    sendUpdates: "none",
+    requestBody: {
+      summary: input.summary,
+      description: input.description,
+      start: { dateTime: input.startISO, timeZone: input.timezone },
+      end: { dateTime: input.endISO, timeZone: input.timezone },
+      transparency: "transparent",
+      visibility: "private",
+      extendedProperties: { private: { hthBookingId: input.bookingId, hthKind: "brief" } },
+    },
+  });
+  return res.data.id ?? null;
+}
+
+/** Removes the private notes created for a booking. Best-effort. */
+export async function deleteBookingNotes(calendarId: string, bookingId: string): Promise<void> {
+  const calendar = getCalendarClient(calendarId);
+  const res = await calendar.events.list({
+    calendarId,
+    privateExtendedProperty: [`hthBookingId=${bookingId}`],
+    maxResults: 10,
+  });
+  for (const ev of res.data.items ?? []) {
+    if (ev.id) await deleteCalendarEvent(calendarId, ev.id);
+  }
+}
+
 /** Deletes a calendar event. No-op (does not throw) if it's already gone. */
 export async function deleteCalendarEvent(calendarId: string, eventId: string): Promise<void> {
   const calendar = getCalendarClient(calendarId);

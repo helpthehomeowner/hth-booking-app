@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase/server";
-import { createCalendarEvent, getFreeBusy } from "@/lib/google/calendar";
+import { createCalendarEvent, createPrivateNoteEvent, getFreeBusy } from "@/lib/google/calendar";
 import { getOrCreateAcContact, syncBookingTag } from "@/lib/activecampaign/client";
 import {
   buildFbc,
@@ -136,9 +136,9 @@ export async function POST(req: NextRequest) {
   const googleEventId = await createCalendarEvent({
     calendarId: host.calendar_id,
     summary: `${eventType.name} — ${lead.name ?? lead.email}`,
+    // The seller is a guest on this event and receives its description, so
+    // pre-call notes never go here (they get their own private event below).
     description: [
-      notes || null,
-      notes ? "" : null,
       eventType.call_purpose,
       eventType.call_purpose ? "" : null,
       `Seller: ${lead.name ?? "(no name)"} <${lead.email}> ${phone}`,
@@ -155,6 +155,24 @@ export async function POST(req: NextRequest) {
     attendeeEmail: lead.email,
     attendeeName: lead.name,
   });
+
+  // The pre-call brief as a private event only the host sees. Best-effort: a
+  // missing brief never blocks the booking.
+  if (notes) {
+    try {
+      await createPrivateNoteEvent({
+        calendarId: host.calendar_id,
+        summary: `Pre-call brief: ${lead.name ?? lead.email}`,
+        description: notes,
+        startISO: body.slotStartISO,
+        endISO: body.slotEndISO,
+        timezone: host.timezone,
+        bookingId: booking.id,
+      });
+    } catch (err) {
+      console.error("Creating the pre-call brief event failed", err);
+    }
+  }
 
   await supabase.from("leads").update({ phone }).eq("id", lead.id);
 
